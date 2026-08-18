@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.git/
+.venv/
+.env
+*.db
+data/cache/
+*.wav
+.music_dedup_temp.wav

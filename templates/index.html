@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>音乐去重 · 元数据补全</title>
+<script src="https://cdn.jsdelivr.net/npm/socket.io-client@4/dist/socket.io.min.js"></script>
+<style>
+:root{
+  --bg:#0f1115; --panel:#161922; --panel2:#1c2030; --line:#262b3a;
+  --text:#e6e8ee; --muted:#8b909c; --brand:#7c8cff; --brand2:#4cd6a8;
+  --danger:#ff6b6b; --warn:#f0b429; --ok:#4cd6a8; --chip:#232838;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  background:var(--bg); color:var(--text); display:flex; flex-direction:column;
+  overflow:hidden;
+}
+header{
+  display:flex; align-items:center; gap:14px; padding:12px 18px; border-bottom:1px solid var(--line);
+  background:linear-gradient(90deg,#131622 0%,#171c2b 100%); flex:0 0 auto;
+}
+header .logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--brand),var(--brand2));display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;color:#0f1115;box-shadow:0 4px 14px rgba(124,140,255,.28);}
+header h1{font-size:16px;font-weight:700;letter-spacing:.3px;}
+header h1 small{color:var(--muted);font-weight:500;font-size:11px;margin-left:8px;}
+header .spacer{flex:1;}
+header .env{font-size:12px;color:var(--muted);display:flex;gap:14px;}
+header .env b{color:var(--text);font-weight:600;}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px;vertical-align:middle;background:var(--muted);}
+.dot.on{background:var(--ok);} .dot.warn{background:var(--warn);}
+
+.toolbar{display:flex;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--panel);flex:0 0 auto;flex-wrap:wrap;}
+.toolbar label{font-size:12px;color:var(--muted);}
+.toolbar input[type=text]{flex:1;min-width:220px;padding:7px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:13px;outline:none;}
+.toolbar input[type=text]:focus{border-color:var(--brand);}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:12.5px;cursor:pointer;transition:.15s;white-space:nowrap;}
+.btn:hover{border-color:var(--brand);color:var(--brand);}
+.btn.primary{background:linear-gradient(135deg,var(--brand),#6a7ae8);border-color:transparent;color:#fff;font-weight:600;}
+.btn.primary:hover{color:#fff;filter:brightness(1.08);box-shadow:0 4px 14px rgba(124,140,255,.35);}
+.btn.danger{color:var(--danger);border-color:rgba(255,107,107,.35);}
+.btn.danger:hover{background:rgba(255,107,107,.1);color:var(--danger);}
+.btn.ghost{background:transparent;}
+select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12.5px;outline:none;}
+.chk{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none;}
+.chk input{accent-color:var(--brand);}
+
+.main{flex:1 1 auto;display:flex;min-height:0;overflow:hidden;}
+.left{width:340px;flex:0 0 340px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel);min-height:0;}
+.pane-head{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line);}
+.pane-head h2{font-size:13px;font-weight:700;color:var(--text);}
+.pane-head .cnt{font-size:11px;color:var(--muted);background:var(--chip);padding:2px 9px;border-radius:99px;}
+.left .list{flex:1 1 auto;overflow:auto;padding:6px;}
+.gitem{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:10px;cursor:pointer;border:1px solid transparent;margin-bottom:6px;transition:.15s;background:var(--panel2);}
+.gitem:hover{border-color:var(--line);}
+.gitem.active{border-color:var(--brand);background:rgba(124,140,255,.1);box-shadow:inset 0 0 0 1px rgba(124,140,255,.25);}
+.gitem .gn{font-size:13px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:8px;}
+.gitem .gm{font-size:11px;color:var(--muted);display:flex;gap:12px;}
+.gitem .gn .badge{font-size:10px;font-weight:600;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#0f1115;padding:1px 7px;border-radius:99px;}
+.gitem .gn .ai{font-size:10px;color:var(--brand2);}
+
+.right{flex:1 1 auto;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg);}
+.right .pane-head .hint{font-size:11px;color:var(--muted);}
+table{width:100%;border-collapse:collapse;font-size:12.5px;}
+thead th{position:sticky;top:0;background:var(--panel);text-align:left;font-weight:600;color:var(--muted);padding:9px 12px;border-bottom:1px solid var(--line);z-index:1;white-space:nowrap;}
+tbody td{padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:1px;}
+tbody tr{cursor:pointer;}
+tbody tr:hover{background:rgba(124,140,255,.06);}
+tbody tr.playing{background:rgba(76,214,168,.1);}
+.chkcell{width:38px;text-align:center;}
+.fmt{font-size:10px;font-weight:700;padding:2px 7px;border-radius:6px;background:var(--chip);color:var(--muted);}
+.fmt.flac{color:#c5b6ff;background:rgba(197,182,255,.14);} .fmt.wav,.fmt.ape,.fmt.m4a{color:var(--brand2);background:rgba(76,214,168,.13);}
+.deli{color:var(--danger);font-weight:700;}
+table .aiok{color:var(--brand2);font-size:11px;}
+
+.player{display:flex;align-items:center;gap:12px;padding:11px 18px;border-top:1px solid var(--line);background:linear-gradient(90deg,#131622,#171c2b);flex:0 0 auto;}
+.player .now{font-size:12.5px;font-weight:600;color:var(--text);min-width:170px;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.player .now small{color:var(--muted);font-weight:500;margin-left:6px;font-size:11px;}
+.player .ctrl{display:flex;gap:6px;}
+.player .cbtn{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--panel2);color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:15px;transition:.15s;}
+.player .cbtn:hover{border-color:var(--brand);color:var(--brand);}
+.player .cbtn.play{background:linear-gradient(135deg,var(--brand),var(--brand2));border-color:transparent;color:#0f1115;font-size:14px;}
+.player .cbtn.play:hover{color:#0f1115;filter:brightness(1.08);}
+.player .prog{flex:1;display:flex;align-items:center;gap:10px;}
+.player .prog .cur{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:38px;text-align:right;}
+.player .prog .tot{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:38px;}
+input[type=range].pbar{-webkit-appearance:none;width:100%;height:5px;border-radius:99px;background:var(--line);outline:none;accent-color:var(--brand);}
+input[type=range].pbar::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:var(--brand);cursor:pointer;}
+
+.progress-wrap{padding:0 18px 0;flex:0 0 auto;}
+#pbar{height:6px;width:100%;border-radius:99px;background:var(--line);overflow:hidden;position:relative;}
+#pbar > i{position:absolute;left:0;top:0;height:100%;width:0%;background:linear-gradient(90deg,var(--brand),var(--brand2));transition:width .2s;display:block;}
+#pmsg{font-size:11.5px;color:var(--muted);margin-top:5px;min-height:15px;}
+#pmsg b{color:var(--brand2);}
+
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:50;}
+.modal-bg.show{display:flex;}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:460px;max-width:92vw;padding:22px;box-shadow:0 18px 60px rgba(0,0,0,.5);}
+.modal h3{font-size:15px;margin-bottom:14px;}
+.modal label{display:block;font-size:12px;color:var(--muted);margin:10px 0 5px;}
+.modal input[type=text],.modal input[type=password],.modal select{width:100%;padding:8px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:13px;outline:none;}
+.modal input:focus{border-color:var(--brand);}
+.modal .row{display:flex;gap:10px;margin-top:18px;justify-content:flex-end;}
+.modal .hint{font-size:11px;color:var(--muted);margin-top:8px;}
+
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);gap:10px;padding:30px;text-align:center;}
+.empty .ic{font-size:38px;opacity:.6;}
+.empty p{font-size:13px;max-width:380px;line-height:1.6;}
+::-webkit-scrollbar{width:9px;height:9px;} ::-webkit-scrollbar-thumb{background:var(--line);border-radius:99px;} ::-webkit-scrollbar-thumb:hover{background:#333848;}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">♪</div>
+  <h1>音乐去重 &amp; 元数据补全 <small>v6.7 · Web 版</small></h1>
+  <div class="spacer"></div>
+  <div class="env">
+    <span><span id="dotFfmpeg" class="dot"></span>ffmpeg: <b id="envFfmpeg">-</b></span>
+    <span><span id="dotFpcalc" class="dot"></span>fpcalc: <b id="envFpcalc">-</b></span>
+    <span>音乐目录: <b id="envDir">-</b></span>
+  </div>
+</header>
+
+<div class="toolbar">
+  <label>目录</label>
+  <input id="folder" type="text" placeholder="如 /music（Docker 挂载目录），留空使用服务端默认目录">
+  <label>模式</label>
+  <select id="mode">
+    <option value="filename">文件名去重</option>
+    <option value="audio">音频指纹去重</option>
+    <option value="both">两者结合</option>
+  </select>
+  <label class="chk"><input id="useAi" type="checkbox"> 🤖 启用 AI</label>
+  <label class="chk"><input id="useScrape" type="checkbox"> ☑️ 启用补全</label>
+  <button class="btn primary" id="btnScan">▶ 开始扫描</button>
+  <button class="btn" id="btnKeep">🔄 仅留一个</button>
+  <button class="btn" id="btnScrapeSel">📝 补全选中</button>
+  <button class="btn danger" id="btnDelAll">🗑 删除所有勾选</button>
+  <button class="btn ghost" id="btnAiCfg">⚙️ AI</button>
+  <button class="btn ghost" id="btnScrapeCfg">⚙️ 补全</button>
+</div>
+
+<div class="progress-wrap">
+  <div id="pbar"><i></i></div>
+  <div id="pmsg">就绪</div>
+</div>
+
+<div class="main">
+  <div class="left">
+    <div class="pane-head"><h2>重复组列表</h2><span class="cnt" id="groupCnt">0 组</span></div>
+    <div class="list" id="groupList">
+      <div class="empty" style="min-height:120px;"><div class="ic">📁</div><p>扫描完成后，重复组将显示在此处。点击组可查看文件详情。</p></div>
+    </div>
+  </div>
+  <div class="right">
+    <div class="pane-head"><h2>文件详情</h2><span class="hint" id="fileHint">双击行播放 · 点击 ☑️ 切换删除</span></div>
+    <div style="flex:1;overflow:auto;">
+      <table>
+        <thead><tr>
+          <th class="chkcell">删</th><th>格式</th><th>ID3 标题</th><th>规则提取</th><th>AI 歌名</th><th>歌手</th>
+          <th>单首AI</th><th>组AI</th><th>置信</th><th>原因</th><th>大小</th><th>时长</th><th>路径</th>
+        </tr></thead>
+        <tbody id="fileBody">
+          <tr><td colspan="13"><div class="empty" style="min-height:140px;"><div class="ic">🎵</div><p>选择左侧一个重复组以查看其文件详情。</p></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="player">
+  <div class="now" id="now">未播放 <small>—</small></div>
+  <div class="ctrl">
+    <div class="cbtn" id="prev" title="上一曲">⏮</div>
+    <div class="cbtn play" id="playBtn" title="播放/暂停">▶️</div>
+    <div class="cbtn" id="stopBtn" title="停止">⏹</div>
+    <div class="cbtn" id="next" title="下一曲">⏭</div>
+  </div>
+  <div class="prog">
+    <span class="cur" id="cur">00:00</span>
+    <input id="pRange" class="pbar" type="range" min="0" max="1000" value="0">
+    <span class="tot" id="tot">00:00</span>
+  </div>
+</div>
+
+<!-- AI 配置弹窗 -->
+<div class="modal-bg" id="aiModal">
+  <div class="modal">
+    <h3>🤖 AI 配置</h3>
+    <label>API Key</label><input id="aiKey" type="password" placeholder="sk-...">
+    <label>Base URL</label><input id="aiBase" type="text" placeholder="https://api.openai.com/v1">
+    <label>模型</label><input id="aiModel" type="text" placeholder="gpt-3.5-turbo">
+    <label>推理深度</label>
+    <select id="aiReason"><option value="none">none</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select>
+    <div class="row"><button class="btn" id="aiTest">🔌 测试</button><button class="btn primary" id="aiSave">保存</button></div>
+    <div class="hint" id="aiMsg"></div>
+  </div>
+</div>
+<!-- 刮削配置弹窗 -->
+<div class="modal-bg" id="scModal">
+  <div class="modal">
+    <h3>📝 补全配置 (MusicTagger)</h3>
+    <label>首选源</label>
+    <select id="scPrefer"><option value="auto">auto</option><option value="netease">netease</option><option value="kugou">kugou</option></select>
+    <label>网易云 Cookie</label><input id="scCookie" type="password" placeholder="可选">
+    <label>酷狗 Signature</label><input id="scSig" type="password" placeholder="可选">
+    <label class="chk"><input id="scCover" type="checkbox"> 下载并写入封面图</label>
+    <div class="row"><button class="btn primary" id="scSave">保存</button></div>
+    <div class="hint">不填 Cookie/Signature 也可使用，仅搜索能力受限。</div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
